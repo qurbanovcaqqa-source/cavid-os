@@ -1,0 +1,68 @@
+name: Build CavidOS ISO
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+
+    steps:
+      - name: Get project files
+        uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y live-build debootstrap squashfs-tools xorriso isolinux syslinux-common grub-pc-bin grub-efi-amd64-bin dosfstools mtools
+
+      - name: Configure CavidOS
+        run: |
+          mkdir -p config/package-lists
+          lb config \
+            --distribution bookworm \
+            --architecture amd64 \
+            --binary-image iso-hybrid \
+            --bootloaders "syslinux grub-efi" \
+            --archive-areas "main contrib non-free non-free-firmware" \
+            --image-name CavidOS \
+            --iso-volume CAVIDOS \
+            --bootappend-live "boot=live components username=cavid hostname=cavidos quiet"
+
+          cat > config/package-lists/cavidos.list.chroot <<'EOF'
+          live-boot
+          live-config
+          live-config-systemd
+          xfce4
+          lightdm
+          network-manager
+          sudo
+          firefox-esr
+          thunar
+          mousepad
+          papirus-icon-theme
+          fonts-dejavu
+          EOF
+
+      - name: Build ISO
+        run: sudo lb build
+
+      - name: Prepare ISO
+        run: |
+          ISO="$(find . -maxdepth 1 -type f -name '*.iso' -print -quit)"
+          test -n "$ISO"
+          cp "$ISO" CavidOS-amd64.iso
+
+      - name: Upload CavidOS
+        uses: actions/upload-artifact@v4
+        with:
+          name: CavidOS-ISO
+          path: CavidOS-amd64.iso
+          if-no-files-found: error
+          retention-days: 7
